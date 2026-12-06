@@ -2,6 +2,10 @@
 
 > A browser-only Fermi estimation tool that does the math properly. One fully self-contained static HTML file — no CDN, no build, no backend. Drop into any static host (or just open it from disk), link from your site.
 
+**[Try it live →](https://mbagalman.github.io/Roughly/)** · **[Download `roughly.html`](https://raw.githubusercontent.com/mbagalman/Roughly/main/roughly/roughly.html)**
+
+![Roughly estimating the number of piano tuners in Chicago](docs/screenshot.png)
+
 ## What is a Fermi estimate?
 
 A Fermi estimate breaks a hard *"how many?"* question into a chain of simpler factors you can guess at — populations, fractions, rates, frequencies — then multiplies (and sometimes divides) them to land on an order-of-magnitude answer. The canonical example, attributed to physicist Enrico Fermi himself, is *"how many piano tuners are there in Chicago?"*
@@ -13,7 +17,7 @@ Most online Fermi calculators are toys. They multiply your lower bounds together
 - **Real Monte Carlo aggregation.** Each step is interpreted as an asymmetric log-normal range (lower = 5th percentile, best = 50th, upper = 95th). 10,000 trials are propagated through your multiply/divide chain to give a *legitimate* 90% interval on the answer.
 - **Per-step `×` or `÷` operator.** This is essential — and most simple calculators get it wrong. In the piano-tuners problem, the last factor (*tunings per tuner per year*) must **divide**, not multiply, because `tuners × tunings/tuner = total tunings`, not the other way around. One click flips the operator on any row.
 - **Deterministic.** A fixed-seed PRNG means identical inputs always produce identical output across reloads, tabs, and shares viewed in the same browser engine. (Across *different* engines the last digits can vary slightly: ECMA-262 leaves `Math.log`/`Math.cos`/`Math.exp` implementation-defined, and those final-ulp differences compound over 10,000 trials.)
-- **Single static HTML file for deployment** (~125 KB on disk). No build step, no backend, no database, no accounts, no telemetry — and no network dependency: a precompiled Tailwind stylesheet and Alpine.js 3.14.1 are vendored into the file, so it works fully offline, air-gapped, and behind strict egress policies.
+- **Single static HTML file for deployment** (~133 KB on disk). No build step, no backend, no database, no accounts, no telemetry — and no network dependency: a precompiled Tailwind stylesheet and Alpine.js 3.14.1 are vendored into the file, so it works fully offline, air-gapped, and behind strict egress policies.
 - **Privacy-respecting by construction.** Estimates never leave your browser. `localStorage` and the URL hash are the only persistence; nothing is uploaded anywhere.
 
 ## Quick start
@@ -116,14 +120,20 @@ Unparseable input (`abc`, `5.5.5`, …) tints the cell rose and the row is exclu
 roughly/
   roughly.html        The entire app: HTML + inline CSS + inline JS + inline SVG favicon,
                       plus vendored Tailwind (precompiled) and Alpine.js
-docs/
-  PLAN.md           Goals, constraints, methodology, non-goals
-  TICKETS.md        Task breakdown with acceptance criteria
+scripts/
+  inline-css.mjs      Re-inlines compiled Tailwind CSS into roughly/roughly.html
 tests/
-  engine.test.mjs   Node-based test suite for the math engine
-README.md           This file
-LICENSE             MIT
-package.json        `npm test` convenience script (no runtime deps)
+  engine.test.mjs     Node-based test suite for the math engine and UI logic
+docs/
+  PLAN.md             Goals, constraints, methodology, non-goals
+  TICKETS.md          Task breakdown with acceptance criteria
+  screenshot.png      Screenshot used in this README
+.github/workflows/
+  ci.yml              Runs the Node test suite on push and pull requests
+  pages.yml           Publishes roughly/roughly.html to GitHub Pages
+README.md             This file
+LICENSE               MIT
+package.json          `npm test` and `npm run build:css` convenience scripts (no runtime deps)
 ```
 
 ## Tech
@@ -157,7 +167,7 @@ Modern evergreen browsers (Chrome, Edge, Firefox, Safari — last two major vers
 
 ## Status
 
-Built end-to-end across the tickets in [docs/TICKETS.md](docs/TICKETS.md). Feature-complete on the original scope, including P4-4: the former CDN dependencies (Tailwind, Alpine) are now vendored into the file, so the page is fully self-contained and offline-capable. Post-release review findings and their resolutions are tracked in [docs/REVIEW.md](docs/REVIEW.md).
+Feature-complete and self-contained: Tailwind CSS and Alpine.js are vendored directly into `roughly/roughly.html` so the page works offline with zero runtime network requests. Design notes and history live in [docs/PLAN.md](docs/PLAN.md) and [docs/TICKETS.md](docs/TICKETS.md).
 
 ## License
 

@@ -39,7 +39,7 @@ A single parser normalizes these to a numeric value. The display preserves the u
 - **Samples**: inlined into the script section as a JS array.
 - **State**: a single Alpine component holds `problem`, `steps`, and computed results; persists to `localStorage` on change.
 
-Trade-off acknowledged: the single-file approach with vendored dependencies makes the file larger (~125 KB) and slightly less ergonomic to edit, but eliminates the entire class of "did I copy all the files / are the relative paths right" deployment bugs — and, with the deps inlined, the "is the CDN reachable" class too. For a tool whose primary value prop is *drop in and go*, that trade is correct.
+Trade-off acknowledged: the single-file approach with vendored dependencies makes the file larger (~133 KB) and slightly less ergonomic to edit, but eliminates the entire class of "did I copy all the files / are the relative paths right" deployment bugs — and, with the deps inlined, the "is the CDN reachable" class too. For a tool whose primary value prop is *drop in and go*, that trade is correct.
 
 ## Feature scope (in)
 1. Smart number parser and formatter

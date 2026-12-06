@@ -129,9 +129,9 @@
                                             class="md:self-center rounded-full border px-4 py-2 text-base font-semibold leading-none focus:outline-none focus:ring-2 focus:ring-indigo-400 max-md:min-h-11">
                                         <span x-text="step.op === '/' ? '÷' : '×'" aria-hidden="true"></span>
                                     </button>
-                                    <input x-model="step.min" @input="save()" maxlength="120" placeholder="Lower" :aria-label="stepLabel(index, 'lower')" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.min) === null && step.min !== '' ? 'border-rose-300 bg-rose-50' : ''">
-                                    <input x-model="step.best" @input="save()" maxlength="120" placeholder="Best (auto)" :aria-label="stepLabel(index, 'best')" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.best) === null && step.best !== '' ? 'border-rose-300 bg-rose-50' : ''">
-                                    <input x-model="step.max" @input="save()" @keydown.enter.prevent="handleEnterOnUpper(index)" maxlength="120" placeholder="Upper" :aria-label="stepLabel(index, 'upper')" title="Press Enter to add a new step below" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.max) === null && step.max !== '' ? 'border-rose-300 bg-rose-50' : ''">
+                                    <input x-model="step.min" @input="save()" maxlength="120" placeholder="Lower" :aria-label="stepLabel(index, 'lower')" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.min) === null && !isBlank(step.min) ? 'border-rose-300 bg-rose-50' : ''">
+                                    <input x-model="step.best" @input="save()" maxlength="120" placeholder="Best (auto)" :aria-label="stepLabel(index, 'best')" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.best) === null && !isBlank(step.best) ? 'border-rose-300 bg-rose-50' : ''">
+                                    <input x-model="step.max" @input="save()" @keydown.enter.prevent="handleEnterOnUpper(index)" maxlength="120" placeholder="Upper" :aria-label="stepLabel(index, 'upper')" title="Press Enter to add a new step below" inputmode="text" autocomplete="off" spellcheck="false" class="w-full min-w-0 rounded-2xl border border-slate-300 px-3 py-2 text-center" :class="parseValue(step.max) === null && !isBlank(step.max) ? 'border-rose-300 bg-rose-50' : ''">
                                 </div>
 
                                 <div class="grid grid-cols-[auto_1fr_1fr] items-center gap-2 md:contents print:hidden">
@@ -163,7 +163,7 @@
                             <template x-if="stepStatus(step) === 'incomplete'">
                                 <div class="mt-2 text-xs italic text-slate-500">Not included in the estimate — fill in Lower and Upper to add this step.</div>
                             </template>
-                            <template x-if="(step.best === '' || step.best == null) && stepStatus(step) === 'valid'">
+                            <template x-if="isBlank(step.best) && stepStatus(step) === 'valid'">
                                 <div class="mt-2 text-xs italic text-slate-500">Best left blank — using the geometric midpoint of Lower and Upper.</div>
                             </template>
                         </div>
@@ -174,8 +174,8 @@
             <div class="rounded-3xl border border-slate-200 bg-indigo-50 p-5">
                 <h2 class="text-lg font-semibold text-indigo-900">Summary</h2>
 
-                <div x-show="!result.valid" x-cloak class="mt-4 rounded-2xl bg-white p-6 text-center text-slate-500">
-                    Enter lower, best, and upper values for at least one step to see an estimate.
+                <div x-show="!result.valid" x-cloak class="mt-4 rounded-2xl bg-white p-6 text-center text-slate-500"
+                     x-text="result.overflow ? 'The combined estimate exceeded the numeric range. Check your inputs or units.' : 'Enter lower and upper values (best is optional) for at least one step to see an estimate.'">
                 </div>
 
                 <div x-show="result.valid" x-cloak>
@@ -220,9 +220,9 @@
                             <line :x1="markerX(result.p95)" :x2="markerX(result.p95)" y1="0" y2="100" stroke="rgb(4 120 87)"  stroke-width="2" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>
                         </svg>
                         <div class="relative h-5 mt-1" aria-hidden="true">
-                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs text-rose-600" :style="`left: ${markerX(result.p5)/10}%`" x-text="formatValue(result.p5)"></span>
-                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs font-semibold text-indigo-900" :style="`left: ${markerX(result.p50)/10}%`" x-text="formatValue(result.p50)"></span>
-                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs text-emerald-700" :style="`left: ${markerX(result.p95)/10}%`" x-text="formatValue(result.p95)"></span>
+                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs text-rose-600" :style="`left: ${markerLabelPositions().p5}%`" x-text="formatValue(result.p5)"></span>
+                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs font-semibold text-indigo-900" :style="`left: ${markerLabelPositions().p50}%`" x-text="formatValue(result.p50)"></span>
+                            <span class="absolute -translate-x-1/2 whitespace-nowrap text-xs text-emerald-700" :style="`left: ${markerLabelPositions().p95}%`" x-text="formatValue(result.p95)"></span>
                         </div>
                     </div>
 
@@ -333,6 +333,10 @@
 
         function geometricMean(lower, upper) {
             return Math.exp((Math.log(lower) + Math.log(upper)) / 2);
+        }
+
+        function isBlankInput(v) {
+            return v === null || v === undefined || String(v).trim() === '';
         }
 
         function parseFermiNumber(input) {
@@ -487,7 +491,7 @@
         function stepLogParams(step) {
             const lower = parseFermiNumber(step.min);
             const upper = parseFermiNumber(step.max);
-            const bestBlank = step.best === '' || step.best == null;
+            const bestBlank = isBlankInput(step.best);
             if (lower === null || upper === null) return null;
             if (lower <= 0 || upper <= 0) return null;
             const best = bestBlank ? geometricMean(lower, upper) : parseFermiNumber(step.best);
@@ -513,7 +517,7 @@
                 else incomplete++;
             }
             if (params.length === 0) {
-                return { p5: NaN, p50: NaN, p95: NaN, valid: false, sampleCount: 0, incompleteCount: incomplete, histograms: null };
+                return { p5: NaN, p50: NaN, p95: NaN, valid: false, overflow: false, sampleCount: 0, incompleteCount: incomplete, histograms: null };
             }
             const out = new Float64Array(trials);
             for (let t = 0; t < trials; t++) {
@@ -527,11 +531,18 @@
                 out[t] = Math.exp(logSum);
             }
             out.sort();
+            const p5  = out[Math.floor(0.05 * trials)];
+            const p50 = out[Math.floor(0.50 * trials)];
+            const p95 = out[Math.floor(0.95 * trials)];
+            if (!Number.isFinite(p5) || !Number.isFinite(p50) || !Number.isFinite(p95)) {
+                return { p5: NaN, p50: NaN, p95: NaN, valid: false, overflow: true, sampleCount: trials, incompleteCount: incomplete, histograms: null };
+            }
             return {
-                p5:  out[Math.floor(0.05 * trials)],
-                p50: out[Math.floor(0.50 * trials)],
-                p95: out[Math.floor(0.95 * trials)],
+                p5,
+                p50,
+                p95,
                 valid: true,
+                overflow: false,
                 sampleCount: trials,
                 incompleteCount: incomplete,
                 histograms: buildHistograms(out, 50)
@@ -700,7 +711,7 @@
                     }
                 ],
 
-                result: { p5: NaN, p50: NaN, p95: NaN, valid: false, sampleCount: 0, incompleteCount: 0, histograms: null },
+                result: { p5: NaN, p50: NaN, p95: NaN, valid: false, overflow: false, sampleCount: 0, incompleteCount: 0, histograms: null },
 
                 axisMode: 'log',
                 helpOpen: true,
@@ -722,6 +733,7 @@
                 nextStepId: 1,
 
                 parseValue(v) { return parseFermiNumber(v); },
+                isBlank(v) { return isBlankInput(v); },
 
                 stepLabel(index, field) {
                     if (field === 'name') return `Description for step ${index + 1}`;
@@ -743,7 +755,7 @@
                 },
 
                 stepStatus(step) {
-                    const blank = [step.min, step.best, step.max].map(v => v === '' || v == null);
+                    const blank = [step.min, step.best, step.max].map(isBlankInput);
                     if (blank.every(Boolean)) return 'empty';
                     if (blank[0] || blank[2]) return 'incomplete';
                     const lower = parseFermiNumber(step.min);
@@ -760,7 +772,7 @@
                 stepIssues(step) {
                     const lower = parseFermiNumber(step.min);
                     const upper = parseFermiNumber(step.max);
-                    const bestBlank = step.best === '' || step.best == null;
+                    const bestBlank = isBlankInput(step.best);
                     const parsedBest = parseFermiNumber(step.best);
                     const best = bestBlank && lower > 0 && upper > 0
                         ? geometricMean(lower, upper)
@@ -1041,6 +1053,7 @@
                     // empirical percentiles. The display must match what a reload
                     // of this exact state would show.
                     this.save();
+                    this.flushRecompute();
                     this.$nextTick(() => {
                         const rows = document.querySelectorAll('[data-step-row]');
                         const newRow = rows[newIndex];
@@ -1102,20 +1115,25 @@
                     this.flushRecompute();
                 },
 
-                undoClear() {
-                    if (!this.clearUndoSnapshot) return;
-                    this.problem = this.clearUndoSnapshot.problem;
-                    this.steps = this.clearUndoSnapshot.steps;
+                dismissClearUndo() {
                     this.clearUndoSnapshot = null;
                     if (this.clearUndoTimerId) {
                         clearTimeout(this.clearUndoTimerId);
                         this.clearUndoTimerId = null;
                     }
+                },
+
+                undoClear() {
+                    if (!this.clearUndoSnapshot) return;
+                    this.problem = this.clearUndoSnapshot.problem;
+                    this.steps = this.clearUndoSnapshot.steps;
+                    this.dismissClearUndo();
                     this.save();
                     this.flushRecompute();
                 },
 
                 loadSample(sample) {
+                    this.dismissClearUndo();
                     this.problem = sample.problem;
                     this.steps = sample.steps.map(s => this.normalizeStep(s));
                     this.save();
@@ -1131,7 +1149,10 @@
 
                 get activeHistogram() {
                     if (!this.result.valid || !this.result.histograms) return null;
-                    return this.result.histograms[this.axisMode] || null;
+                    return this.result.histograms[this.axisMode]
+                        || this.result.histograms.linear
+                        || this.result.histograms.log
+                        || null;
                 },
 
                 markerX(value) {
@@ -1143,6 +1164,26 @@
                     if (span <= 0) return 500;
                     const t = (x - h.xMin) / span;
                     return Math.max(0, Math.min(1, t)) * 1000;
+                },
+
+                // Percentage positions [0..100] for the three percentile labels under
+                // the distribution chart, nudged apart and away from the edges so
+                // skewed linear-scale plots don't clip or overlap P5 and P50.
+                markerLabelPositions() {
+                    const edge = 6;
+                    const minGap = 15;
+                    const clamp = v => Math.max(edge, Math.min(100 - edge, v));
+                    let p5  = clamp(this.markerX(this.result.p5)  / 10);
+                    let p50 = clamp(this.markerX(this.result.p50) / 10);
+                    let p95 = clamp(this.markerX(this.result.p95) / 10);
+                    if (p50 < p5 + minGap) p50 = p5 + minGap;
+                    if (p95 < p50 + minGap) p95 = p50 + minGap;
+                    if (p95 > 100 - edge) {
+                        p95 = 100 - edge;
+                        if (p50 > p95 - minGap) p50 = p95 - minGap;
+                        if (p5  > p50 - minGap) p5  = p50 - minGap;
+                    }
+                    return { p5, p50, p95 };
                 },
 
                 get densityPath() {
@@ -1175,9 +1216,9 @@
                         this.steps.forEach((step, i) => {
                             const name = escapeMarkdownCell(step.name) || '(unnamed)';
                             const op = step.op === '/' ? '÷' : '×';
-                            const min  = step.min  === '' ? '—' : escapeMarkdownCell(step.min);
-                            const best = step.best === '' ? '—' : escapeMarkdownCell(step.best);
-                            const max  = step.max  === '' ? '—' : escapeMarkdownCell(step.max);
+                            const min  = isBlankInput(step.min)  ? '—' : escapeMarkdownCell(step.min);
+                            const best = isBlankInput(step.best) ? '—' : escapeMarkdownCell(step.best);
+                            const max  = isBlankInput(step.max)  ? '—' : escapeMarkdownCell(step.max);
                             lines.push(`| ${i + 1} | ${name} | ${op} | ${min} | ${best} | ${max} |`);
                         });
                         lines.push('');
@@ -1185,8 +1226,14 @@
                     if (this.result.valid) {
                         lines.push(`**Best guess:** ${this.formatValue(this.result.p50)}`);
                         lines.push(`**90% range:** ${this.formatValue(this.result.p5)} to ${this.formatValue(this.result.p95)}`);
+                        if (this.result.incompleteCount > 0) {
+                            const n = this.result.incompleteCount;
+                            lines.push(`_Note: ${n} incomplete or invalid ${n === 1 ? 'step was' : 'steps were'} excluded from the result._`);
+                        }
+                    } else if (this.result.overflow) {
+                        lines.push('_Result unavailable — the combined estimate exceeded the numeric range._');
                     } else {
-                        lines.push('_Result unavailable — at least one step is incomplete or invalid._');
+                        lines.push('_Result unavailable — no complete, valid steps._');
                     }
                     lines.push('');
                     lines.push('_Generated with Roughly (log-normal Monte Carlo, 10,000 trials)._');
@@ -1243,12 +1290,16 @@
                     if (!Number.isFinite(value)) return '–';
                     if (value === 0) return '0';
                     const abs = Math.abs(value);
-                    // Thresholds sit at 999.95×unit — the point where toFixed(1) rounds
-                    // up to 1000.0 — so 999,950 renders as "1.0M", never "1000.0K".
-                    if (abs >= 999.95e9) return (value / 1e12).toFixed(1) + 'T';
-                    if (abs >= 999.95e6) return (value / 1e9).toFixed(1) + 'B';
-                    if (abs >= 999.95e3) return (value / 1e6).toFixed(1) + 'M';
-                    if (abs >= 999.95)   return (value / 1e3).toFixed(1) + 'K';
+                    // Thresholds sit where toFixed(1) would round up to 1000.0,
+                    // so 999,950 renders as "1.0M", never "1000.0K", and values
+                    // past 999.9T switch cleanly to scientific notation.
+                    if (abs >= 999.95e12) return value.toExponential(2);
+                    if (abs >= 999.95e9)  return (value / 1e12).toFixed(1) + 'T';
+                    if (abs >= 999.95e6)  return (value / 1e9).toFixed(1) + 'B';
+                    if (abs >= 999.95e3)  return (value / 1e6).toFixed(1) + 'M';
+                    if (abs >= 999.5)     return (value / 1e3).toFixed(1) + 'K';
+                    if (abs >= 100)  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 0 });
+                    if (abs >= 10)   return Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
                     if (abs >= 1)    return Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
                     if (abs >= 0.01) return value.toFixed(3);
                     return value.toExponential(2);

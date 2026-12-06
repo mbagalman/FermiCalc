@@ -40,6 +40,7 @@ const ctx = vm.createContext({
         location: { search: '', hash: '' },
         localStorage: { getItem: () => null, setItem: () => {} }
     },
+    history: { replaceState: () => {} },
     URLSearchParams: globalThis.URLSearchParams,
     TextEncoder: globalThis.TextEncoder,
     TextDecoder: globalThis.TextDecoder,
@@ -460,13 +461,31 @@ test('steps carry unique runtime ids; serializeSteps strips them', () => {
 
 test('stepStatus: blank vs unparseable vs invalid vs valid', () => {
     const app = makeApp();
-    assert.equal(app.stepStatus({ min: '',    best: '',  max: ''   }), 'empty');
-    assert.equal(app.stepStatus({ min: '',    best: '5', max: '10' }), 'incomplete');
-    assert.equal(app.stepStatus({ min: 'abc', best: '5', max: '10' }), 'unparseable');
-    assert.equal(app.stepStatus({ min: '0',   best: '5', max: '10' }), 'invalid');
-    assert.equal(app.stepStatus({ min: '1',   best: '5', max: '10' }), 'valid');
-    assert.equal(app.stepStatus({ min: '1',   best: '',  max: '10' }), 'valid');
-    assert.equal(app.stepStatus({ min: '0',   best: '',  max: '10' }), 'invalid');
+    assert.equal(app.stepStatus({ min: '',    best: '',    max: ''   }), 'empty');
+    assert.equal(app.stepStatus({ min: '  ',  best: '   ', max: ''   }), 'empty');
+    assert.equal(app.stepStatus({ min: '',    best: '5',   max: '10' }), 'incomplete');
+    assert.equal(app.stepStatus({ min: '  ',  best: '5',   max: '10' }), 'incomplete');
+    assert.equal(app.stepStatus({ min: 'abc', best: '5',   max: '10' }), 'unparseable');
+    assert.equal(app.stepStatus({ min: '0',   best: '5',   max: '10' }), 'invalid');
+    assert.equal(app.stepStatus({ min: '1',   best: '5',   max: '10' }), 'valid');
+    assert.equal(app.stepStatus({ min: '1',   best: '',    max: '10' }), 'valid');
+    assert.equal(app.stepStatus({ min: '1',   best: '   ', max: '10' }), 'valid');
+    assert.equal(app.stepStatus({ min: '0',   best: '',    max: '10' }), 'invalid');
+});
+
+test('monteCarloEstimate: whitespace-only best uses geometric midpoint', () => {
+    const r = monteCarloEstimate([{ min: '10', best: '   ', max: '90' }], 100_000);
+    assert.ok(r.valid);
+    assert.ok(Math.abs(r.p50 / 30 - 1) < 0.03, `P50=${r.p50}`);
+    assert.equal(r.incompleteCount, 0);
+});
+
+test('monteCarloEstimate: overflow to Infinity yields valid=false with overflow flag', () => {
+    const steps = Array.from({ length: 10 }, () => ({ min: '1e30', best: '1e35', max: '1e40', op: '*' }));
+    const r = monteCarloEstimate(steps);
+    assert.equal(r.valid, false);
+    assert.equal(r.overflow, true);
+    assert.equal(r.histograms, null);
 });
 
 test('stepIssues: filled-but-unparseable row gets a format hint, not "fill in all three"', () => {
@@ -491,8 +510,18 @@ test('formatValue: unit boundaries round to the next suffix, never "1000.0K"', (
     assert.equal(app.formatValue(999949),      '999.9K');
     assert.equal(app.formatValue(999999999),   '1.0B');
     assert.equal(app.formatValue(999.95),      '1.0K');
+    assert.equal(app.formatValue(999.5),       '1.0K');
+    assert.equal(app.formatValue(999.4),       '999');
     assert.equal(app.formatValue(1e12),        '1.0T');
+    assert.equal(app.formatValue(1e15),        '1.00e+15');
     assert.equal(app.formatValue(2700000),     '2.7M');
+});
+
+test('formatValue: avoids false precision under 1,000', () => {
+    const app = makeApp();
+    assert.equal(app.formatValue(485.88), '486');
+    assert.equal(app.formatValue(48.56),  '48.6');
+    assert.equal(app.formatValue(4.856),  '4.86');
 });
 
 test('formatValue: small and degenerate values', () => {
@@ -501,6 +530,28 @@ test('formatValue: small and degenerate values', () => {
     assert.equal(app.formatValue(NaN), '–');
     assert.equal(app.formatValue(0.5), '0.500');
     assert.equal(app.formatValue(0.009), '9.00e-3');
+});
+
+// ─── fermiApp component: chart label separation & undo dismissal ───────────
+
+test('markerLabelPositions: prevents edge clipping and overlap in skewed linear mode', () => {
+    const app = makeApp();
+    app.axisMode = 'linear';
+    const pos = app.markerLabelPositions();
+    assert.ok(pos.p5 >= 6, `p5 too close to left edge: ${pos.p5}`);
+    assert.ok(pos.p50 - pos.p5 >= 15, `p5/p50 too close: ${pos.p5} vs ${pos.p50}`);
+    assert.ok(pos.p95 - pos.p50 >= 15, `p50/p95 too close: ${pos.p50} vs ${pos.p95}`);
+    assert.ok(pos.p95 <= 94, `p95 too close to right edge: ${pos.p95}`);
+});
+
+test('loadSample: dismisses an active clear-undo snapshot', () => {
+    const app = makeApp();
+    app.clearAll();
+    assert.ok(app.clearUndoSnapshot);
+    app.loadSample(app.samples[0]);
+    assert.equal(app.clearUndoSnapshot, null);
+    assert.equal(app.clearUndoTimerId, null);
+    if (app.hashUpdateTimerId) clearTimeout(app.hashUpdateTimerId);
 });
 
 // ─── fermiApp component: markdown export ───────────────────────────────────
@@ -518,4 +569,26 @@ test('buildMarkdown: step names with pipes do not break the table', () => {
     app.recompute();
     const md = app.buildMarkdown();
     assert.ok(md.includes('a\\|b'));
+});
+
+test('buildMarkdown: notes excluded steps when some rows are invalid', () => {
+    const app = makeApp();
+    app.steps = [
+        app.normalizeStep({ name: 'Valid', min: '1', best: '2', max: '3' }),
+        app.normalizeStep({ name: 'Broken', min: 'abc', best: '', max: '10' })
+    ];
+    app.recompute();
+    const md = app.buildMarkdown();
+    assert.match(md, /1 incomplete or invalid step was excluded/);
+});
+
+test('buildMarkdown: accurate fallback when no steps are valid or on overflow', () => {
+    const app = makeApp();
+    app.steps = [app.normalizeStep({ name: 'Empty', min: '', best: '', max: '' })];
+    app.recompute();
+    assert.match(app.buildMarkdown(), /no complete, valid steps/);
+
+    app.steps = Array.from({ length: 10 }, () => app.normalizeStep({ min: '1e30', best: '1e35', max: '1e40' }));
+    app.recompute();
+    assert.match(app.buildMarkdown(), /exceeded the numeric range/);
 });
