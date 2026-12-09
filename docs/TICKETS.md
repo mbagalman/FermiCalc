@@ -22,7 +22,7 @@ The project started as a 3-file scaffold (`fermicalc.html` + `app.js` + `styles.
 Must be done first; everything else depends on these.
 
 ### P0-1. Implement Monte Carlo math engine ✅ Done
-Log-normal Monte Carlo engine landed: each step's `(lower, best, upper)` interpreted as `(P5, P50, P95)`, 10,000 trials aggregated in log-space, respects per-step `op` (`*` or `/`), reports P5/P50/P95. Result is reactive state recomputed from `save()`. Smoke-test IIFE asserts the piano-tuners sample produces a P50 in [150, 1000] and logs the actual figure on page load.
+Log-normal Monte Carlo engine landed: each step's `(lower, best, upper)` interpreted as `(P5, P50, P95)`, 10,000 trials aggregated in log-space, respects per-step `op` (`*` or `/`), reports P5/P50/P95. Result is reactive state recomputed from `save()`. Smoke-test IIFE asserts the piano-tuners sample produces a P50 in [110, 130] and logs the actual figure on page load.
 
 **Determinism**: RNG is a fixed-seed Mulberry32 (`MC_SEED = 0x9E3779B1`) reset at the top of every `monteCarloEstimate` call. Identical inputs produce identical output across reloads and tabs on the same browser engine — important so shared links via P3-2 reproduce the sender's P5/P50/P95. (Across different engines the final digits can vary slightly because Box-Muller uses `Math.log`/`Math.cos`, which ECMA-262 leaves implementation-defined.)
 
@@ -37,7 +37,7 @@ Merged the 3-file scaffold (`fermicalc.html`, `app.js`, `styles.css`) into one f
 The product is wrong without these.
 
 ### P1-1. Smart number input parser ✅ Done
-`parseFermiNumber()` accepts plain numbers, scaled suffixes (K/M/B/T, case-insensitive), scientific notation, signed exponents, fractions (`1/150`), percentages (`33%`), and comma-grouped digits (`2,700,000`). Returns `null` on any failure so downstream code can distinguish incomplete from zero. Step values are now stored as the user's raw input string (e.g. `'2.7M'`) — equivalent to the `{raw, value}` shape but simpler, since the input field itself *is* the display. Engine reads via the parser. Inputs switched from `type="number"` to text, and a row with an unparseable value gets a rose-tinted border so the user sees which cell is bad. Defaults and all three samples updated to use readable input strings (`'2.7M'`, `'33%'`, etc.). Parser has 20 explicit assertion cases in the smoke-test block.
+`parseFermiNumber()` accepts plain numbers, scaled suffixes (K/M/B/T, case-insensitive), scientific notation, signed exponents, fractions (`1/150`), percentages (`33%`), and thousands grouped in threes with commas or spaces (`2,700,000`, `2 700 000`). Ambiguous separators (`1,5`, `12 34`) are rejected. Returns `null` on any failure so downstream code can distinguish incomplete from zero. Step values are now stored as the user's raw input string (e.g. `'2.7M'`) — equivalent to the `{raw, value}` shape but simpler, since the input field itself *is* the display. Engine reads via the parser. Inputs switched from `type="number"` to text, and a row with an unparseable value gets a rose-tinted border so the user sees which cell is bad. Defaults and all samples updated to use readable input strings (`'2.7M'`, `'33%'`, etc.). Parser cases are covered by the Node suite and the `?test` smoke block.
 
 **Not done** (deferred to P1-2 / P1-4): explicit error message when a `÷` step contains zero — currently zero is treated as invalid universally (step is skipped, incomplete-count increments). The per-cell error styling is in place; the specific "zero divisor" message belongs with the operator UI in P1-2.
 
@@ -51,13 +51,13 @@ Single-button toggle per row with `role="switch"` and `aria-checked` so screen r
 Help text under "How to use" now mentions the operator and explains the lower/best/upper as P5/P50/P95 of a log-normal range.
 
 ### P1-3. Fix the piano-tuners sample (and audit the others) ✅ Done
-Piano-tuners last factor uses `op: '/'`, smoke-test asserts P50 ∈ [150, 1000]. NYC-pizza and library-books samples reviewed and confirmed correctly all-multiply. Added a fourth sample, "Hairdressers in your city" (population × haircuts/person/year ÷ haircuts/hairdresser/year), so users can see a second worked example of the `÷` operator alongside piano tuners.
+Piano-tuners last factor uses `op: '/'` with a calibrated capacity of `400` / `600` / `1000` tunings per tuner per year; smoke-test asserts P50 ∈ [110, 130]. NYC-pizza and library-books samples reviewed and confirmed correctly all-multiply. Added a fourth sample, "Hairdressers in your city" (population × haircuts/person/year ÷ haircuts/hairdresser/year), so users can see a second worked example of the `÷` operator alongside piano tuners.
 
 ### P1-4. Validation for incomplete rows ✅ Done
 Decided on the "omit + notify" path. Engine skips rows that can't be parsed into a valid log-normal triple; the UI surfaces this at three levels:
 1. **Cell level**: unparseable non-empty cells get a rose border (from P1-1).
 2. **Row level**: a small italic exclusion note appears under rows missing Lower or Upper. Best is optional and defaults to the geometric midpoint when blank. Pure empty rows (right after pressing Add) don't get a nag. Rows with semantic problems (zero, negative, upper<lower, **best outside [lower, upper]**) get the explicit error messages from P1-2.
-3. **Result level**: when at least one row is valid, an "X step(s) skipped due to incomplete or invalid values" notice appears beneath the bar; when zero rows are valid, the entire Summary block is replaced with "Enter lower, best, and upper values for at least one step to see an estimate."
+3. **Result level**: when at least one row is valid, the summary labels a **Partial estimate** and an amber notice names how many steps were skipped; when zero rows are valid, the entire Summary block is replaced with "Enter lower, best, and upper values for at least one step to see an estimate."
 
 Validation semantics: `(lower, best, upper)` is treated as (P5, P50, P95) of an asymmetric distribution in log space, so the engine requires `0 < lower ≤ best ≤ upper`. Separate lower and upper sigmas ensure asymmetric triples honor all three percentiles; blank Best values use the geometric midpoint. Earlier versions used one sigma derived from the bounds, so asymmetric triples did not preserve their entered P5 and P95. Fixed in `stepLogParams` + `stepStatus` + `stepIssues`, with regression tests guarding the behavior.
 
@@ -76,7 +76,7 @@ A small **Log / Linear** pill toggle sits above the band. Default is `log` (corr
 **Depends on**: P0-1. (done)
 
 ### P2-2. Improved summary copy ✅ Done
-Added a plain-language headline sentence above the three percentile cards: "Most likely around 600, with a 90% chance the true value is between 200 and 1,800." (built from a `resultPhrase` getter, using the same `formatValue` formatter as the cards). Card labels switched from terse "Lower (P5) / Best (P50) / Upper (P95)" to two-line "Low / 5th percentile", "Best guess / median", "High / 95th percentile" — clearer for non-statisticians without losing the precise term for users who want it.
+Added a plain-language headline above the three percentile cards via `resultPhrase`: **"Estimated median: … The modeled 90% range is … to …, assuming the included factors are independent."** When any step is skipped, the label switches to **Partial estimate** and the median is called out explicitly. Card labels use two-line "Low / 5th percentile", "Best guess / median", "High / 95th percentile" — clearer for non-statisticians without losing the precise term for users who want it.
 
 ### P2-3. Duplicate-step button ✅ Done
 Each row has a "Duplicate" pill button alongside Remove. `duplicateStep(index)` deep-clones the source step, splices the copy in at `index + 1`, saves, then `$nextTick`s to focus + `select()` the new row's description input so the user can immediately type a new name without manually clearing the duplicated one. Grid template extended to `2fr_auto_1fr_1fr_1fr_auto_auto` for the extra column.
@@ -85,7 +85,7 @@ Each row has a "Duplicate" pill button alongside Remove. `duplicateStep(index)` 
 Up/down arrow buttons (▲/▼) in a stacked vertical pair between the Upper input and the Duplicate button. `moveStep(index, direction)` splices the array; `direction` is `-1` or `+1`. Up disabled on first row, Down disabled on last row. After a move, focus is restored to the corresponding button on the moved row at its new position (looked up via `data-move-up` / `data-move-down` attributes), falling back to the opposite direction's button when the user has reached an extremity. Fully keyboard-accessible: Tab to reach, Enter/Space to activate. No drag — keeps things simple and avoids touch-screen gesture complexity.
 
 ### P2-5. Confirm before destructive clear ✅ Done
-Picked the undo-affordance path (less flow-breaking than a native confirm dialog, and recoverable from fat-finger clicks). On Clear, `clearAll()` snapshots `{problem, steps}` into `clearUndoSnapshot`, kicks off a 10-second `setTimeout` that nulls the snapshot, then performs the clear. A small amber banner with an Undo button renders below the section header for the duration; clicking Undo restores the snapshot and cancels the timer. Banner has `role="status"` + `aria-live="polite"` so screen readers announce both the clear and the undo opportunity. If the user clicks Clear again within the window, the snapshot is overwritten with the current (just-cleared) state — predictable but means rapid double-clicks lose the original.
+Picked the undo-affordance path (less flow-breaking than a native confirm dialog, and recoverable from fat-finger clicks). Shared `rememberEstimate(message)` / `restoreUndoSnapshot()` cover Clear, loading an example, and Open JSON: each snapshots `{problem, steps}` into `undoSnapshot` with a context message, starts a 10-second timer, then replaces the estimate. A small amber banner with an Undo button renders below the section header; loading an example also scrolls the banner into view (`revealUndoBanner`, honouring `prefers-reduced-motion`). Banner has `role="status"` + `aria-live="polite"`. A newer replace within the window overwrites the prior snapshot — one-step undo only.
 
 ### P2-6. Inline help: what Fermi estimation is and how to read the bands ✅ Done
 Replaced the 4-bullet "How to use" with a comprehensive collapsible help block built on native `<details>/<summary>` (native keyboard accessibility, no JS toggle plumbing needed). Six subsections: Quick start, What is a Fermi estimate?, Multiply (×) vs divide (÷) with the piano-tuners worked example, Reading the result (P5/P50/P95 + 90% range + log/linear band), Input formats (smart-parser cheat sheet from P1-1), and Keyboard shortcuts (using `<kbd>` styled spans for the keys). Default open on first visit; `setHelpOpen()` persists collapse/expand state to localStorage under `roughly-help-open` so the user only has to dismiss once.
@@ -104,7 +104,7 @@ Replaced the 4-bullet "How to use" with a comprehensive collapsible help block b
 "Copy as text" button at the bottom of the Summary section. `buildMarkdown()` produces:
 - Problem statement (bolded, falls back to "Fermi estimate" if blank)
 - Markdown table of all steps with `# | Step | Op | Lower | Best | Upper`, using each step's **raw input string** (`2.7M`, `33%`) rather than parsed numbers — what you typed is what pastes
-- `Best guess` and `90% range` lines from the percentile result
+- `Estimated median` / `Partial estimate` and `Modeled 90% range` lines from the percentile result (with the independence caveat)
 - Footer attributing the tool
 
 `copyMarkdown()` uses `navigator.clipboard.writeText` in secure contexts and falls back to a temporary-textarea + `document.execCommand('copy')` otherwise. Button shows ✓ Copied / Copy failed feedback for 2 seconds before reverting. `escapeMarkdownCell()` escapes pipes and flattens newlines so a step name containing `|` doesn't break the table.
@@ -118,6 +118,9 @@ Output renders as a real table in GitHub / Notion / Linear, and is still legible
 
 ### P3-3. Export to JSON download ✅ Done
 "Download JSON" pill button next to the two copy buttons. `downloadJson()` builds a payload with problem, full steps array (operators + raw input strings preserved), the percentile result block (P5/P50/P95 + sample/incomplete counts, or `null` if no valid result), and an ISO `exportedAt` timestamp. Output is pretty-printed (`JSON.stringify(..., null, 2)`) and triggered via a temporary `<a download>` + `URL.createObjectURL` Blob. Filename: `roughly-<slug>-YYYY-MM-DD.json`, where `slug` lowercases the problem statement, collapses non-alphanumerics into `-`, trims, caps at 60 chars, and falls back to `estimate` if blank. Histograms are deliberately excluded — they're derived, would inflate the file, and can be regenerated deterministically from the inputs (P0-1 determinism).
+
+### P3-4. Open JSON restore ✅ Done
+"Open JSON" button in the Estimate steps panel picks a Roughly download via a hidden file input. `openJson()` rejects files over 128 KB, non-JSON, and payloads that fail `isEstimateJson()` shape checks, with an inline `role="alert"` error that clears on the next successful replace/clear/undo. Valid files snapshot the current estimate for undo, then `replaceEstimate()` trims over-long problem/step fields (same caps as hash restore) and recalculates — the embedded `result` block is never trusted. Legacy exports with more than 25 steps or over-long strings open after truncation rather than failing.
 
 ---
 
@@ -140,7 +143,7 @@ Lighthouse accessibility score should comfortably clear 90 with these changes; a
 ### P4-2. Mobile/responsive polish ✅ Done
 **Row reflow**: each row's `(op + 3 inputs)` and `(↑↓ + duplicate + remove)` are now wrapped in containers that use `md:contents`. Below the `md` breakpoint the wrappers are 4-column and 3-column grids respectively, so the row stacks into three logical strips: description (full width), op + lower/best/upper (one strip), action buttons (one strip). At `md` and up the wrappers vanish (`display: contents`) and the children become direct grid items of the outer 8-column grid — desktop layout is unchanged byte-for-byte.
 
-**Tap targets**: bumped all small interactive elements to `min-height: 44px` on mobile via the `max-md:min-h-11` utility. Applied to: op switch, ↑/↓ arrows (also bumped padding `px-3 py-1` from desktop's `md:px-2 md:py-0.5`), Duplicate, Remove, Add step, Clear, Log/Linear axis toggle, Undo, Copy as text, Copy share link, Download JSON. Desktop keeps the original compact sizes.
+**Tap targets**: bumped all small interactive elements to `min-height: 44px` on mobile via the `max-md:min-h-11` utility. Applied to: op switch, ↑/↓ arrows (also bumped padding `px-3 py-1` from desktop's `md:px-2 md:py-0.5`), Duplicate, Remove, Add step, Clear, Open JSON, Log/Linear axis toggle, Undo, Copy as text, Copy share link, Download JSON. Desktop keeps the original compact sizes.
 
 **Focus styling**: added `focus:outline-none focus:ring-2 focus:ring-indigo-400` to the buttons that were missing it (Add step, Clear, sample-picker cards) so the focus ring is consistent across all interactive elements.
 
@@ -163,7 +166,7 @@ Both former CDN dependencies are vendored into `roughly/roughly.html`:
 - **Tailwind**: precompiled with the standalone CLI (v3.4.17, `--content roughly/roughly.html --minify`) to a ~13 KB static stylesheet covering exactly the classes the page uses, inlined as a `<style>` block in `<head>`. No Play CDN, no runtime class compilation, no production-use console warning. Regeneration instructions live in a comment above the block.
 - **Alpine 3.14.1**: the `cdn.min.js` bundle inlined as a `<script>` at the end of `<body>`, *after* the app script — Alpine's CDN build starts on a microtask, so the `alpine:init` listener must already be registered.
 
-File grew from ~63 KB to ~125 KB and now works with zero network access (offline, air-gapped, strict-egress). This also removes the CDN supply-chain exposure that SRI hashes would otherwise have been needed for.
+File grew from ~63 KB to ~140 KB and now works with zero network access (offline, air-gapped, strict-egress). This also removes the CDN supply-chain exposure that SRI hashes would otherwise have been needed for.
 
 ### P4-5. Favicon, meta description, Open Graph tags ✅ Done
 - **Favicon**: inline SVG emoji (🎯) via `data:image/svg+xml,...` — keeps the file single-file with no external asset, scales crisply at any size, no separate `.ico` download.

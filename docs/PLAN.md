@@ -39,7 +39,7 @@ A single parser normalizes these to a numeric value. The display preserves the u
 - **Samples**: inlined into the script section as a JS array.
 - **State**: a single Alpine component holds `problem`, `steps`, and computed results; persists to `localStorage` on change.
 
-Trade-off acknowledged: the single-file approach with vendored dependencies makes the file larger (~133 KB) and slightly less ergonomic to edit, but eliminates the entire class of "did I copy all the files / are the relative paths right" deployment bugs — and, with the deps inlined, the "is the CDN reachable" class too. For a tool whose primary value prop is *drop in and go*, that trade is correct.
+Trade-off acknowledged: the single-file approach with vendored dependencies makes the file larger (~140 KB) and slightly less ergonomic to edit, but eliminates the entire class of "did I copy all the files / are the relative paths right" deployment bugs — and, with the deps inlined, the "is the CDN reachable" class too. For a tool whose primary value prop is *drop in and go*, that trade is correct.
 
 ## Feature scope (in)
 1. Smart number parser and formatter
@@ -51,10 +51,11 @@ Trade-off acknowledged: the single-file approach with vendored dependencies make
 7. localStorage persistence of active estimate
 8. Copy-as-text export (markdown table)
 9. Shareable URL hash encoding the full estimate
-10. Help / explainer section covering what Fermi estimation is, what `×`/`÷` mean, and how to read the percentile bands
-11. Keyboard-friendly editing (Enter to add row, etc.)
-12. Mobile-responsive layout
-13. Accessibility pass (label associations, focus order, contrast, ARIA on summary)
+10. JSON download and Open JSON restore (with undo)
+11. Help / explainer section covering what Fermi estimation is, what `×`/`÷` mean, and how to read the percentile bands
+12. Keyboard-friendly editing (Enter to add row, etc.)
+13. Mobile-responsive layout
+14. Accessibility pass (label associations, focus order, contrast, ARIA on summary)
 
 ## Non-goals (out)
 Explicitly out of scope, to prevent creep:
@@ -69,7 +70,7 @@ Explicitly out of scope, to prevent creep:
 
 ## Success criteria
 - One `.html` file deployed to a static host works end-to-end.
-- The piano-tuners sample produces an answer in the right order of magnitude (~150–1000 tuners) — a regression test for the math and operator support.
+- The piano-tuners sample produces an answer in the right order of magnitude (median near ~120 tuners with the calibrated ÷ capacity) — a regression test for the math and operator support.
 - A user with no Fermi background can land on the page, load a sample, understand what the percentiles mean from the inline help, and adjust the numbers without reading documentation.
 - A shared URL hash reproduces the sender's estimate exactly on the recipient's machine.
 - Lighthouse accessibility score ≥ 90.

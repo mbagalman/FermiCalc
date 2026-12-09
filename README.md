@@ -14,10 +14,10 @@ Most online Fermi calculators are toys. They multiply your lower bounds together
 
 ## Why this one
 
-- **Real Monte Carlo aggregation.** Each step is interpreted as an asymmetric log-normal range (lower = 5th percentile, best = 50th, upper = 95th). 10,000 trials are propagated through your multiply/divide chain to give a *legitimate* 90% interval on the answer.
+- **Real Monte Carlo aggregation.** Each step is interpreted as an asymmetric log-normal range (lower = 5th percentile, best = 50th, upper = 95th). Roughly samples the factors independently over 10,000 trials and reports the middle 90% of the simulated results.
 - **Per-step `×` or `÷` operator.** This is essential — and most simple calculators get it wrong. In the piano-tuners problem, the last factor (*tunings per tuner per year*) must **divide**, not multiply, because `tuners × tunings/tuner = total tunings`, not the other way around. One click flips the operator on any row.
 - **Deterministic.** A fixed-seed PRNG means identical inputs always produce identical output across reloads, tabs, and shares viewed in the same browser engine. (Across *different* engines the last digits can vary slightly: ECMA-262 leaves `Math.log`/`Math.cos`/`Math.exp` implementation-defined, and those final-ulp differences compound over 10,000 trials.)
-- **Single static HTML file for deployment** (~133 KB on disk). No build step, no backend, no database, no accounts, no telemetry — and no network dependency: a precompiled Tailwind stylesheet and Alpine.js 3.14.1 are vendored into the file, so it works fully offline, air-gapped, and behind strict egress policies.
+- **Single static HTML file for deployment** (~140 KB on disk). No build step, no backend, no database, no accounts, no telemetry — and no network dependency: a precompiled Tailwind stylesheet and Alpine.js 3.14.1 are vendored into the file, so it works fully offline, air-gapped, and behind strict egress policies.
 - **Privacy-respecting by construction.** Estimates never leave your browser. `localStorage` and the URL hash are the only persistence; nothing is uploaded anywhere.
 
 ## Quick start
@@ -48,7 +48,7 @@ There is no install step and no network requirement: the file inlines a precompi
 - Per-cell validation (rose-tinted invalid inputs) and per-row notice when a step won't be included
 
 **Results**
-- P5 / P50 / P95 reported as plain-language: *"Most likely around 600, with a 90% chance the true value is between 200 and 1,800."*
+- Plain-language summary with the median and modeled 90% range. When any step is skipped, Roughly labels the result **Partial estimate**.
 - Inline SVG distribution band with log / linear x-axis toggle (log default; switch to linear to see the right-skew)
 - Three percentile cards (Low / Best guess / High) with explicit *"5th percentile / median / 95th percentile"* labels
 
@@ -56,11 +56,12 @@ There is no install step and no network requirement: the file inlines a precompi
 - **Copy as text** — Markdown table with the problem, all steps, and the result summary. Pastes legibly into Slack, GitHub, Notion, Linear, plain email.
 - **Copy share link** — full estimate encoded into the URL hash (~500 chars). The recipient clicks and sees your exact numbers.
 - **Download JSON** — archive an estimate to disk; filename includes the problem slug and date.
+- **Open JSON** — reopen a Roughly download from the Estimate steps panel. Roughly restores the inputs and recalculates the result. Use Undo within 10 seconds to restore the previous estimate.
 
 **UX**
 - Four built-in worked examples (piano tuners, NYC pizza, library books, hairdressers in your city)
 - Local persistence — your last estimate is restored on next visit
-- 10-second undo window after Clear
+- 10-second undo window after Clear, Open JSON, or loading an example
 - Mobile layout reflows into 3 logical strips per row; all tap targets ≥ 44 px
 - Print stylesheet hides interactive controls and lays out the estimate cleanly on paper
 - Collapsible help section with worked examples, format cheat-sheet, and shortcut reference
@@ -104,7 +105,7 @@ The same Monte Carlo samples are binned into two histograms (log-spaced and line
 | `2,700,000`   | 2,700,000     |
 | `2.7 M`       | 2,700,000     |
 
-Unparseable input (`abc`, `5.5.5`, …) tints the cell rose and the row is excluded from the result with a *"Not included"* notice.
+Use a decimal point and group thousands with commas or spaces in sets of three. Roughly flags unparseable entries such as `1,5` or `12 34` and excludes those rows from the result.
 
 ## Keyboard shortcuts
 

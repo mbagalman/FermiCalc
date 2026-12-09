@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Roughly — a Fermi estimator</title>
-    <meta name="description" content="Roughly: build Fermi estimates in your browser. Chain multiplicative factors with lower / best / upper bounds and get a 90% range from a 10,000-trial log-normal Monte Carlo. No backend, no tracking.">
+    <meta name="description" content="Roughly: build Fermi estimates in your browser. Chain multiplicative factors with lower / best / upper values and get a modeled 90% range from a 10,000-trial log-normal Monte Carlo. No backend, no tracking.">
     <meta name="theme-color" content="#4F46E5">
     <meta property="og:title" content="Roughly — a Fermi estimator">
-    <meta property="og:description" content="Build Fermi estimates in your browser. Chain multiplicative factors with lower / best / upper bounds and get a 90% range from log-normal Monte Carlo.">
+    <meta property="og:description" content="Build Fermi estimates in your browser. Chain multiplicative factors with lower / best / upper values and get a modeled 90% range from log-normal Monte Carlo.">
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>">
@@ -84,7 +84,7 @@
     <main x-data="fermiApp()" x-init="init()" @keydown.window="handleGlobalKeydown($event)" class="max-w-3xl mx-auto bg-white p-6 rounded-3xl shadow-xl">
         <header class="mb-6">
             <h1 class="text-3xl font-bold text-slate-900">Roughly</h1>
-            <p class="mt-2 text-slate-600">A Fermi estimator. Chain factors with lower, best, and upper bounds; get a 90% range from log-normal Monte Carlo.</p>
+            <p class="mt-2 text-slate-600">A Fermi estimator. Chain factors with lower, best, and upper values to get a modeled 90% range.</p>
         </header>
 
         <section class="space-y-6">
@@ -97,20 +97,23 @@
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h2 class="text-lg font-semibold text-slate-800">Estimate steps</h2>
-                        <p class="mt-1 text-sm text-slate-500">Use one row per factor. Values can be plain numbers (<code class="rounded bg-slate-200 px-1">2700000</code>), scaled (<code class="rounded bg-slate-200 px-1">2.7M</code>), scientific (<code class="rounded bg-slate-200 px-1">1e6</code>), fractions (<code class="rounded bg-slate-200 px-1">1/150</code>), or percentages (<code class="rounded bg-slate-200 px-1">33%</code>).</p>
+                        <p class="mt-1 text-sm text-slate-500">Use one row per factor and a decimal point for values like <code class="rounded bg-slate-200 px-1">2.7M</code>. Group thousands with commas (<code class="rounded bg-slate-200 px-1">2,700,000</code>) or spaces (<code class="rounded bg-slate-200 px-1">2 700 000</code>). Other formats include <code class="rounded bg-slate-200 px-1">1e6</code>, <code class="rounded bg-slate-200 px-1">1/150</code>, and <code class="rounded bg-slate-200 px-1">33%</code>.</p>
                     </div>
                     <div class="flex flex-wrap gap-2 print:hidden">
                         <button @click="addStep()" :disabled="!canAddStep()" :title="canAddStep() ? false : 'Limit of 25 steps reached'" class="rounded-full border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-30 disabled:cursor-not-allowed max-md:min-h-11">Add step</button>
                         <button @click="clearAll()" class="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 max-md:min-h-11">Clear</button>
+                        <button type="button" @click="$refs.jsonFile.click()" :disabled="jsonImportPending" class="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-30 disabled:cursor-not-allowed max-md:min-h-11">Open JSON</button>
+                        <input type="file" x-ref="jsonFile" accept=".json,application/json" @change="openJson($event.target)" hidden>
                     </div>
                 </div>
 
-                <div x-show="clearUndoSnapshot" x-cloak
+                <p x-show="jsonImportError" x-cloak x-text="jsonImportError" role="alert" class="mt-2 text-sm text-rose-700 print:hidden"></p>
+                <div x-show="undoSnapshot" x-cloak x-ref="undoBanner"
                      role="status"
                      aria-live="polite"
                      class="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 print:hidden">
-                    <span>Estimate cleared.</span>
-                    <button @click="undoClear()" class="rounded-full border border-amber-300 bg-white px-4 py-1 font-semibold text-amber-800 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-400 max-md:min-h-11">Undo</button>
+                    <span x-text="undoSnapshot?.message ?? ''"></span>
+                    <button @click="restoreUndoSnapshot()" class="rounded-full border border-amber-300 bg-white px-4 py-1 font-semibold text-amber-800 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-400 max-md:min-h-11">Undo</button>
                 </div>
 
                 <div class="mt-5 space-y-3">
@@ -180,6 +183,9 @@
 
                 <div x-show="result.valid" x-cloak>
                     <p class="mt-4 text-base text-indigo-950" aria-live="polite" aria-atomic="true" x-text="resultPhrase"></p>
+                    <p class="mt-2 text-sm text-amber-900" x-show="result.incompleteCount > 0">
+                        <span x-text="result.incompleteCount === 1 ? '1 step was' : result.incompleteCount + ' steps were'"></span> skipped due to incomplete or invalid values. Fix them above to include those steps.
+                    </p>
 
                     <div class="mt-4 grid gap-4 sm:grid-cols-3">
                         <div class="rounded-3xl bg-white p-4 shadow-sm">
@@ -226,10 +232,6 @@
                         </div>
                     </div>
 
-                    <div class="mt-3 text-xs text-slate-500" x-show="result.incompleteCount > 0">
-                        <span x-text="result.incompleteCount"></span> step(s) skipped due to incomplete or invalid values. Fix them above to include those steps.
-                    </div>
-
                     <div class="mt-4 flex flex-wrap gap-2 print:hidden">
                         <button type="button"
                                 @click="copyMarkdown()"
@@ -261,7 +263,7 @@
                 </div>
                 <div class="mt-4 grid gap-3 sm:grid-cols-2">
                     <template x-for="sample in samples" :key="sample.id">
-                        <button @click="loadSample(sample)" class="rounded-3xl border border-slate-200 bg-white px-4 py-3 text-left text-sm text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                        <button @click="loadSample(sample); revealUndoBanner()" class="rounded-3xl border border-slate-200 bg-white px-4 py-3 text-left text-sm text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 focus:outline-none focus:ring-2 focus:ring-indigo-400">
                             <div class="font-semibold text-slate-900" x-text="sample.title"></div>
                             <div class="mt-1 text-slate-500" x-text="sample.description"></div>
                         </button>
@@ -279,7 +281,7 @@
                             <li>Type your question into "What are you estimating?"</li>
                             <li>Add a row for each factor in your reasoning chain. Each row contributes via <span class="font-semibold">×</span> (multiply) or <span class="font-semibold">÷</span> (divide).</li>
                             <li>For each row, give a lower and upper value. Best is optional; if blank, Roughly uses their geometric midpoint.</li>
-                            <li>Read off the summary: a best guess (median) and a 90% range.</li>
+                            <li>Read the summary for the median and modeled 90% range.</li>
                         </ol>
                     </div>
 
@@ -297,15 +299,15 @@
                         <h3 class="mb-2 font-semibold text-slate-800">Reading the result</h3>
                         <ul class="list-inside list-disc space-y-1">
                             <li><strong>Best guess</strong> is the median: half the trials came out below, half above.</li>
-                            <li><strong>Low</strong> and <strong>High</strong> are the 5th and 95th percentile — there is a 90% chance the true answer is between them. The remaining 10% is split as tail risk on either side.</li>
-                            <li>Each row uses an asymmetric log-normal range when Best is not centered, so its Lower, Best, and Upper inputs remain the 5th, 50th, and 95th percentiles you specified.</li>
+                            <li><strong>Low</strong> and <strong>High</strong> are the 5th and 95th percentiles. The middle 90% of simulated results lies between them, given your inputs and assuming the factors are independent.</li>
+                            <li>Enter Lower, Best, and Upper as your 5th, 50th, and 95th percentiles for each factor. Roughly models the factors in log space.</li>
                             <li>The shaded band below the numbers shows the full distribution. <strong>Log scale</strong> (default) gives equal visual space to ratios; switch to <strong>Linear</strong> to see the right tail more directly.</li>
                         </ul>
                     </div>
 
                     <div>
                         <h3 class="mb-2 font-semibold text-slate-800">Input formats</h3>
-                        <p>Values accept plain numbers (<span class="font-mono">2700000</span>), scaled (<span class="font-mono">2.7M</span>, <span class="font-mono">300K</span>, <span class="font-mono">1.2B</span>), scientific (<span class="font-mono">1e6</span>), fractions (<span class="font-mono">1/150</span>), and percentages (<span class="font-mono">33%</span>). Commas are ignored, so <span class="font-mono">2,700,000</span> also works.</p>
+                        <p>Use a decimal point, as in <span class="font-mono">2.7M</span>. For thousands, use groups of three digits separated by commas or spaces, as in <span class="font-mono">2,700,000</span> or <span class="font-mono">2 700 000</span>. Scientific notation (<span class="font-mono">1e6</span>), fractions (<span class="font-mono">1/150</span>), and percentages (<span class="font-mono">33%</span>) also work.</p>
                         <p class="mt-2">Factors must be greater than zero because Roughly combines them by multiplication and models uncertainty in log space. Additive quantities, zero, and negative values need a different probability model and are not supported.</p>
                     </div>
 
@@ -325,7 +327,7 @@
     <script>
         // ===== Smart number parser =====
         // Accepts plain numbers, scaled suffixes (K/M/B/T), scientific notation,
-        // fractions ("1/150"), percent ("33%"), and comma-grouped digits.
+        // fractions ("1/150"), percent ("33%"), and grouped thousands.
         // Returns null on any failure so downstream code can distinguish
         // "incomplete" from "zero".
 
@@ -342,9 +344,8 @@
         function parseFermiNumber(input) {
             if (input === null || input === undefined) return null;
             if (typeof input === 'number') return Number.isFinite(input) ? input : null;
-            let s = String(input).trim();
+            const s = String(input).trim();
             if (s === '') return null;
-            s = s.replace(/[\s,]/g, '');
 
             if (s.includes('/')) {
                 const parts = s.split('/');
@@ -352,7 +353,8 @@
                 const num = parseFermiNumber(parts[0]);
                 const den = parseFermiNumber(parts[1]);
                 if (num === null || den === null || den === 0) return null;
-                return num / den;
+                const quotient = num / den;
+                return Number.isFinite(quotient) ? quotient : null;
             }
 
             if (s.endsWith('%')) {
@@ -362,12 +364,14 @@
                 return inner === null ? null : inner / 100;
             }
 
-            const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([kKmMbBtT])?$/.exec(s);
+            // Validate grouping before removing separators. Spaces between digits
+            // may be ordinary, nonbreaking, thin, or narrow nonbreaking spaces.
+            const m = /^([+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+)(?:\.\d*)?|\.\d+))(?:\s*([eE][+-]?\d+))?\s*([kKmMbBtT])?$/.exec(s);
             if (!m) return null;
-            const base = parseFloat(m[1]);
-            if (!Number.isFinite(base)) return null;
-            const sfx = m[2] ? m[2].toLowerCase() : '';
-            return base * SCALE_SUFFIX[sfx];
+            const number = m[1].replace(/[, \u00a0\u2009\u202f]/g, '') + (m[2] || '');
+            const suffix = (m[3] || '').toLowerCase();
+            const value = Number(number) * SCALE_SUFFIX[suffix];
+            return Number.isFinite(value) ? value : null;
         }
 
         function escapeMarkdownCell(s) {
@@ -450,11 +454,23 @@
         const MAX_STEPS = 25;
         const MAX_PROBLEM_LENGTH = 300;
         const MAX_FIELD_LENGTH = 120;
+        // Fits an export at the app's field limits, even with JSON escaping.
+        const MAX_JSON_FILE_BYTES = 128 * 1024;
         // Largest plausible self-produced share hash: 25 steps × 4 fields ×
         // 120 chars plus JSON/base64 overhead stays well under this even with
         // multi-byte text. Anything bigger is rejected before any base64 or
         // JSON work happens.
         const MAX_HASH_LENGTH = 80000;
+
+        // Checks shape only. Over-long text and extra steps are trimmed by
+        // replaceEstimate()/normalizeStep(), as for the URL hash and saved
+        // state, so downloads from older versions without input limits still open.
+        function isEstimateJson(data) {
+            return data !== null && typeof data === 'object' &&
+                typeof data.problem === 'string' &&
+                Array.isArray(data.steps) &&
+                data.steps.every(step => step !== null && typeof step === 'object' && !Array.isArray(step));
+        }
 
         // Small seeded PRNG (Mulberry32). Returns a function that yields floats in [0, 1).
         function mulberry32(seed) {
@@ -600,6 +616,7 @@
                 ['1.5 e6',     1.5e6],
                 ['.5',         0.5],
                 ['2,700,000',  2700000],
+                ['2 700 000',  2700000],
                 ['2.7 M',      2700000],
                 ['1/150',      1/150],
                 ['33%',        0.33],
@@ -607,6 +624,8 @@
                 ['   ',        null],
                 ['abc',        null],
                 ['5.5.5',      null],
+                ['1,5',        null],
+                ['12 34',      null],
                 ['K',          null],
                 ['1/0',        null]
             ];
@@ -634,17 +653,10 @@
             console.assert(!flatMismatch.valid,   'Engine: should reject lower === upper with mismatched best');
 
             // --- Engine: piano tuners with smart-formatted inputs and a divisor step ---
-            const pianoTuners = [
-                { name: 'Chicago population',                min: '2M',   best: '2.7M', max: '3.5M' },
-                { name: 'Households per person',             min: '0.25', best: '0.33', max: '0.4' },
-                { name: 'Pianos per household',              min: '2%',   best: '5%',   max: '8%' },
-                { name: 'Tuning frequency per year',         min: '1',    best: '2',    max: '3' },
-                { name: 'Pianos tuned per tuner per year',   min: '100',  best: '150',  max: '250', op: '/' }
-            ];
-            const tuners = monteCarloEstimate(pianoTuners);
+            const tuners = monteCarloEstimate(fermiApp().samples[0].steps);
             console.assert(
-                tuners.p50 >= 150 && tuners.p50 <= 1000,
-                'Engine: piano tuners P50 expected in [150, 1000], got', tuners.p50
+                tuners.p50 >= 110 && tuners.p50 <= 130,
+                'Engine: piano tuners P50 expected in [110, 130], got', tuners.p50
             );
             console.info(
                 'Roughly smoke tests OK. Piano tuners P5/P50/P95 =',
@@ -673,7 +685,7 @@
                             { name: 'Households per person',             min: '0.25', best: '0.33', max: '0.4',  op: '*' },
                             { name: 'Pianos per household',              min: '2%',   best: '5%',   max: '8%',   op: '*' },
                             { name: 'Tuning frequency per year',         min: '1',    best: '2',    max: '3',    op: '*' },
-                            { name: 'Pianos tuned per tuner per year',   min: '100',  best: '150',  max: '250',  op: '/' }
+                            { name: 'Tunings per tuner per year',        min: '400',  best: '600',  max: '1000', op: '/' }
                         ]
                     },
                     {
@@ -716,8 +728,10 @@
                 axisMode: 'log',
                 helpOpen: true,
 
-                clearUndoSnapshot: null,
-                clearUndoTimerId: null,
+                undoSnapshot: null,
+                undoTimerId: null,
+                jsonImportPending: false,
+                jsonImportError: '',
 
                 copyStatus: 'idle',
                 copyTimerId: null,
@@ -779,7 +793,7 @@
                         : parsedBest;
                     const issues = [];
                     if (this.stepStatus(step) === 'unparseable') {
-                        issues.push("Can't read one or more of the highlighted values. Try formats like 2.7M, 1e6, 1/150, or 33%.");
+                        issues.push("Can't read one or more highlighted values. Use a decimal point (2.7) and group thousands in threes (2,700).");
                     }
                     if (lower !== null && upper !== null && (bestBlank || parsedBest !== null)) {
                         const hasZero = lower === 0 || parsedBest === 0 || upper === 0;
@@ -925,6 +939,36 @@
                     if (this.copyLinkStatus === 'copied') return '✓ Link copied';
                     if (this.copyLinkStatus === 'error')  return 'Copy failed — try again';
                     return 'Copy share link';
+                },
+
+                async openJson(input) {
+                    const file = input.files[0];
+                    input.value = '';
+                    if (!file || this.jsonImportPending) return;
+
+                    this.jsonImportError = '';
+                    if (file.size > MAX_JSON_FILE_BYTES) {
+                        this.jsonImportError = 'This file is too large for a Roughly estimate.';
+                        return;
+                    }
+
+                    this.jsonImportPending = true;
+                    let data;
+                    try {
+                        data = JSON.parse(await file.text());
+                    } catch {
+                        this.jsonImportError = 'Could not read this file as JSON.';
+                        return;
+                    } finally {
+                        this.jsonImportPending = false;
+                    }
+
+                    if (!isEstimateJson(data)) {
+                        this.jsonImportError = 'Choose a JSON estimate downloaded from Roughly.';
+                        return;
+                    }
+                    this.rememberEstimate('Estimate opened.');
+                    this.replaceEstimate(data);
                 },
 
                 downloadJson() {
@@ -1099,52 +1143,77 @@
                     this.duplicateStep(index);
                 },
 
-                clearAll() {
-                    this.clearUndoSnapshot = {
+                rememberEstimate(message) {
+                    this.dismissUndo();
+                    this.undoSnapshot = {
+                        message,
                         problem: this.problem,
                         steps: JSON.parse(JSON.stringify(this.steps))
                     };
-                    if (this.clearUndoTimerId) clearTimeout(this.clearUndoTimerId);
-                    this.clearUndoTimerId = setTimeout(() => {
-                        this.clearUndoSnapshot = null;
-                        this.clearUndoTimerId = null;
+                    this.undoTimerId = setTimeout(() => {
+                        this.undoSnapshot = null;
+                        this.undoTimerId = null;
                     }, 10000);
+                },
+
+                clearAll() {
+                    this.rememberEstimate('Estimate cleared.');
+                    this.jsonImportError = '';
                     this.problem = '';
                     this.steps = [this.blankStep()];
                     this.save();
                     this.flushRecompute();
                 },
 
-                dismissClearUndo() {
-                    this.clearUndoSnapshot = null;
-                    if (this.clearUndoTimerId) {
-                        clearTimeout(this.clearUndoTimerId);
-                        this.clearUndoTimerId = null;
+                dismissUndo() {
+                    this.undoSnapshot = null;
+                    if (this.undoTimerId) {
+                        clearTimeout(this.undoTimerId);
+                        this.undoTimerId = null;
                     }
                 },
 
-                undoClear() {
-                    if (!this.clearUndoSnapshot) return;
-                    this.problem = this.clearUndoSnapshot.problem;
-                    this.steps = this.clearUndoSnapshot.steps;
-                    this.dismissClearUndo();
+                restoreUndoSnapshot() {
+                    if (!this.undoSnapshot) return;
+                    this.problem = this.undoSnapshot.problem;
+                    this.steps = this.undoSnapshot.steps;
+                    this.jsonImportError = '';
+                    this.dismissUndo();
                     this.save();
                     this.flushRecompute();
                 },
 
                 loadSample(sample) {
-                    this.dismissClearUndo();
-                    this.problem = sample.problem;
-                    this.steps = sample.steps.map(s => this.normalizeStep(s));
+                    this.rememberEstimate('Example loaded.');
+                    this.replaceEstimate(sample);
+                },
+
+                // The example buttons sit below the results, out of sight of the
+                // Undo banner, so bring the banner into view once x-show reveals it.
+                revealUndoBanner() {
+                    this.$nextTick(() => {
+                        const banner = this.$refs.undoBanner;
+                        if (!banner || !this.undoSnapshot) return;
+                        const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                        banner.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+                    });
+                },
+
+                replaceEstimate({ problem, steps }) {
+                    this.jsonImportError = '';
+                    this.problem = problem.slice(0, MAX_PROBLEM_LENGTH);
+                    this.steps = steps.slice(0, MAX_STEPS).map(s => this.normalizeStep(s));
                     this.save();
                     this.flushRecompute();
                 },
 
                 get resultPhrase() {
                     if (!this.result.valid) return '';
-                    const { p5, p50, p95 } = this.result;
+                    const { p5, p50, p95, incompleteCount } = this.result;
                     if (!Number.isFinite(p5) || !Number.isFinite(p50) || !Number.isFinite(p95)) return '';
-                    return `Most likely around ${this.formatValue(p50)}, with a 90% chance the true value is between ${this.formatValue(p5)} and ${this.formatValue(p95)}.`;
+                    const label = incompleteCount > 0 ? 'Partial estimate' : 'Estimated median';
+                    const median = incompleteCount > 0 ? `median ${this.formatValue(p50)}` : this.formatValue(p50);
+                    return `${label}: ${median}. The modeled 90% range is ${this.formatValue(p5)} to ${this.formatValue(p95)}, assuming the included factors are independent.`;
                 },
 
                 get activeHistogram() {
@@ -1224,8 +1293,9 @@
                         lines.push('');
                     }
                     if (this.result.valid) {
-                        lines.push(`**Best guess:** ${this.formatValue(this.result.p50)}`);
-                        lines.push(`**90% range:** ${this.formatValue(this.result.p5)} to ${this.formatValue(this.result.p95)}`);
+                        const label = this.result.incompleteCount > 0 ? 'Partial estimate' : 'Estimated median';
+                        lines.push(`**${label}:** ${this.formatValue(this.result.p50)}`);
+                        lines.push(`**Modeled 90% range:** ${this.formatValue(this.result.p5)} to ${this.formatValue(this.result.p95)}, assuming the included factors are independent.`);
                         if (this.result.incompleteCount > 0) {
                             const n = this.result.incompleteCount;
                             lines.push(`_Note: ${n} incomplete or invalid ${n === 1 ? 'step was' : 'steps were'} excluded from the result._`);

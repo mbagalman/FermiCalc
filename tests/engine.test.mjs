@@ -155,10 +155,20 @@ test('parseFermiNumber: percent binds to the fraction operand it suffixes', () =
     assert.ok(Math.abs(parseFermiNumber('1/150%') - 1 / 1.5) < 1e-12);
 });
 
-test('parseFermiNumber: comma separators and whitespace', () => {
+test('parseFermiNumber: valid thousands grouping and whitespace', () => {
     assert.equal(parseFermiNumber('2,700,000'), 2_700_000);
+    assert.equal(parseFermiNumber('2 700 000'), 2_700_000);
+    assert.equal(parseFermiNumber('2\u202f700\u202f000.5'), 2_700_000.5);
+    assert.equal(parseFermiNumber('2\u2009700\u2009000'), 2_700_000);
+    assert.equal(parseFermiNumber('1 / 2,000'), 0.0005);
     assert.equal(parseFermiNumber('2.7 M'), 2_700_000);
     assert.equal(parseFermiNumber('  100  '), 100);
+});
+
+test('parseFermiNumber: ambiguous separators are rejected', () => {
+    for (const input of ['1,5', '2,7M', '12 34', '1,00,000', '1,234 567', '1.2,3', '1e1,000', '1/1,5']) {
+        assert.equal(parseFermiNumber(input), null, input);
+    }
 });
 
 test('parseFermiNumber: invalid input returns null (never NaN, never 0)', () => {
@@ -167,6 +177,8 @@ test('parseFermiNumber: invalid input returns null (never NaN, never 0)', () => 
     assert.equal(parseFermiNumber('abc'), null);
     assert.equal(parseFermiNumber('5.5.5'), null);
     assert.equal(parseFermiNumber('K'), null);
+    assert.equal(parseFermiNumber('1e300T'), null);
+    assert.equal(parseFermiNumber('1e300/1e-100'), null);
     assert.equal(parseFermiNumber(null), null);
     assert.equal(parseFermiNumber(undefined), null);
 });
@@ -215,16 +227,16 @@ test('monteCarloEstimate: zero-variance returns exact value', () => {
     assert.ok(Math.abs(r.p95 - 10) < 1e-9);
 });
 
-test('monteCarloEstimate: piano tuners P50 lands in [150, 1000]', () => {
-    const r = monteCarloEstimate([
-        { name: 'Chicago population', min: '2M',   best: '2.7M', max: '3.5M' },
-        { name: 'Households/person',  min: '0.25', best: '0.33', max: '0.4'  },
-        { name: 'Pianos/household',   min: '2%',   best: '5%',   max: '8%'   },
-        { name: 'Tunings/year',       min: '1',    best: '2',    max: '3'    },
-        { name: 'Tunings/tuner/year', min: '100',  best: '150',  max: '250', op: '/' }
-    ]);
+test('loadSample: Chicago has plausible tuning capacity and a median near 120', () => {
+    const app = makeApp();
+    app.loadSample(app.samples[0]);
+    app.dismissUndo();
+    clearTimeout(app.hashUpdateTimerId);
+    const { min, best, max, op } = app.steps.at(-1);
+    assert.deepEqual({ min, best, max, op }, { min: '400', best: '600', max: '1000', op: '/' });
+    const r = app.result;
     assert.ok(r.valid);
-    assert.ok(r.p50 >= 150 && r.p50 <= 1000, `P50=${r.p50}`);
+    assert.ok(r.p50 >= 110 && r.p50 <= 130, `P50=${r.p50}`);
 });
 
 test('monteCarloEstimate: deterministic — same inputs give byte-identical output', () => {
@@ -544,14 +556,176 @@ test('markerLabelPositions: prevents edge clipping and overlap in skewed linear 
     assert.ok(pos.p95 <= 94, `p95 too close to right edge: ${pos.p95}`);
 });
 
-test('loadSample: dismisses an active clear-undo snapshot', () => {
+test('loadSample: supports undo back to the previous estimate', () => {
     const app = makeApp();
-    app.clearAll();
-    assert.ok(app.clearUndoSnapshot);
-    app.loadSample(app.samples[0]);
-    assert.equal(app.clearUndoSnapshot, null);
-    assert.equal(app.clearUndoTimerId, null);
-    if (app.hashUpdateTimerId) clearTimeout(app.hashUpdateTimerId);
+    app.problem = 'My estimate';
+    app.steps = [app.normalizeStep({ name: 'Mine', min: '1', best: '2', max: '3' })];
+    app.recompute();
+    const previousSteps = JSON.stringify(app.serializeSteps());
+    const previousP50 = app.result.p50;
+    try {
+        app.loadSample(app.samples[0]);
+        assert.equal(app.problem, app.samples[0].problem);
+        assert.equal(app.undoSnapshot.message, 'Example loaded.');
+        assert.ok(app.undoTimerId);
+
+        app.restoreUndoSnapshot();
+        assert.equal(app.problem, 'My estimate');
+        assert.equal(JSON.stringify(app.serializeSteps()), previousSteps);
+        assert.equal(app.result.p50, previousP50);
+        assert.equal(app.undoSnapshot, null);
+        assert.equal(app.undoTimerId, null);
+    } finally {
+        app.dismissUndo();
+        if (app.hashUpdateTimerId) clearTimeout(app.hashUpdateTimerId);
+    }
+});
+
+test('revealUndoBanner: scrolls the banner into view, honouring reduced motion', () => {
+    const app = makeApp();
+    const calls = [];
+    app.$nextTick = fn => fn();
+    app.$refs = { undoBanner: { scrollIntoView: options => calls.push(options) } };
+    try {
+        app.revealUndoBanner();
+        assert.equal(calls.length, 0, 'no banner to show yet');
+
+        app.loadSample(app.samples[0]);
+        ctx.window.matchMedia = () => ({ matches: false });
+        app.revealUndoBanner();
+        ctx.window.matchMedia = () => ({ matches: true });
+        app.revealUndoBanner();
+        assert.deepEqual(calls.map(c => c.behavior), ['smooth', 'auto']);
+        assert.ok(calls.every(c => c.block === 'center'));
+    } finally {
+        delete ctx.window.matchMedia;
+        app.dismissUndo();
+        if (app.hashUpdateTimerId) clearTimeout(app.hashUpdateTimerId);
+    }
+});
+
+test('loadSample: replaces an earlier undo snapshot', () => {
+    const app = makeApp();
+    try {
+        app.clearAll();
+        assert.equal(app.undoSnapshot.message, 'Estimate cleared.');
+        app.loadSample(app.samples[0]);
+        assert.equal(app.undoSnapshot.message, 'Example loaded.');
+        // Undo goes back one step: to the cleared estimate, not the one before it.
+        app.restoreUndoSnapshot();
+        assert.equal(app.problem, '');
+    } finally {
+        app.dismissUndo();
+        if (app.hashUpdateTimerId) clearTimeout(app.hashUpdateTimerId);
+    }
+});
+
+test('Open JSON restores a Roughly download, recalculates and supports undo', async () => {
+    const source = makeApp();
+    source.problem = 'Café orders per worker';
+    source.steps = [
+        source.normalizeStep({ name: 'Orders', min: '2,000', best: '', max: '2,000' }),
+        source.normalizeStep({ name: 'Workers', op: '/', min: '4', best: '4', max: '4' })
+    ];
+    source.recompute();
+    let download;
+    ctx.Blob = Blob;
+    ctx.URL = { createObjectURL: blob => { download = blob; return 'blob:estimate'; }, revokeObjectURL() {} };
+    ctx.document = {
+        createElement: () => ({ click() {} }),
+        body: { appendChild() {}, removeChild() {} }
+    };
+    try {
+        source.downloadJson();
+    } finally {
+        delete ctx.Blob;
+        delete ctx.URL;
+        delete ctx.document;
+    }
+
+    const app = makeApp();
+    app.problem = 'Previous estimate';
+    const previousSteps = JSON.stringify(app.serializeSteps());
+    const saved = JSON.parse(await download.text());
+    saved.result.p50 = 1;
+    const input = { files: [new Blob([JSON.stringify(saved)])], value: 'estimate.json' };
+    try {
+        await app.openJson(input);
+        assert.equal(input.value, '');
+        assert.equal(app.jsonImportError, '');
+        assert.equal(app.problem, source.problem);
+        assert.equal(JSON.stringify(app.serializeSteps()), JSON.stringify(source.serializeSteps()));
+        assert.equal(app.result.p50, source.result.p50);
+        assert.equal(app.undoSnapshot.message, 'Estimate opened.');
+
+        app.restoreUndoSnapshot();
+        assert.equal(app.problem, 'Previous estimate');
+        assert.equal(JSON.stringify(app.serializeSteps()), previousSteps);
+    } finally {
+        app.dismissUndo();
+        clearTimeout(app.hashUpdateTimerId);
+    }
+});
+
+test('Open JSON rejects bad files and preserves the current estimate', async () => {
+    const app = makeApp();
+    app.problem = 'Current estimate';
+    const previousResult = app.result;
+    const invalidFiles = [
+        [new Blob(['{']), /could not read/i],
+        [new Blob(['{"problem":"Invalid","steps":[null]}']), /downloaded from Roughly/i],
+        [new Blob(['x'.repeat(128 * 1024 + 1)]), /too large/i]
+    ];
+    for (const [file, error] of invalidFiles) {
+        await app.openJson({ files: [file], value: 'bad.json' });
+        assert.match(app.jsonImportError, error);
+        assert.equal(app.jsonImportPending, false);
+        assert.equal(app.problem, 'Current estimate');
+        assert.equal(app.result, previousResult);
+        assert.equal(app.undoSnapshot, null);
+    }
+});
+
+test('Open JSON trims over-long downloads from older versions instead of rejecting them', async () => {
+    const app = makeApp();
+    const legacy = {
+        problem: 'p'.repeat(400),
+        steps: Array.from({ length: 30 }, (_, i) => ({ id: i, name: 'n'.repeat(200), min: '1', best: '2', max: '3' }))
+    };
+    try {
+        await app.openJson({ files: [new Blob([JSON.stringify(legacy)])], value: 'old.json' });
+        assert.equal(app.jsonImportError, '');
+        assert.equal(app.problem.length, 300);
+        assert.equal(app.steps.length, 25);
+        assert.equal(app.steps[0].name.length, 120);
+        assert.equal(app.steps[0].op, '*');
+        assert.ok(app.result.valid);
+    } finally {
+        app.dismissUndo();
+        clearTimeout(app.hashUpdateTimerId);
+    }
+});
+
+test('Open JSON error clears when the estimate is replaced, cleared or restored', async () => {
+    const app = makeApp();
+    const fail = () => app.openJson({ files: [new Blob(['{'])], value: 'bad.json' });
+    try {
+        await fail();
+        assert.ok(app.jsonImportError);
+        app.loadSample(app.samples[0]);
+        assert.equal(app.jsonImportError, '');
+
+        await fail();
+        app.clearAll();
+        assert.equal(app.jsonImportError, '');
+
+        await fail();
+        app.restoreUndoSnapshot();
+        assert.equal(app.jsonImportError, '');
+    } finally {
+        app.dismissUndo();
+        clearTimeout(app.hashUpdateTimerId);
+    }
 });
 
 // ─── fermiApp component: markdown export ───────────────────────────────────
@@ -571,15 +745,22 @@ test('buildMarkdown: step names with pipes do not break the table', () => {
     assert.ok(md.includes('a\\|b'));
 });
 
-test('buildMarkdown: notes excluded steps when some rows are invalid', () => {
+test('result summary and Markdown: invalid divisor makes the estimate partial', () => {
     const app = makeApp();
     app.steps = [
-        app.normalizeStep({ name: 'Valid', min: '1', best: '2', max: '3' }),
-        app.normalizeStep({ name: 'Broken', min: 'abc', best: '', max: '10' })
+        app.normalizeStep({ name: 'Total', min: '100', best: '100', max: '100' }),
+        app.normalizeStep({ name: 'Divisor', min: '10', best: '10', max: '1,0', op: '/' })
     ];
     app.recompute();
+    assert.match(app.resultPhrase, /^Partial estimate: median 100\./);
     const md = app.buildMarkdown();
+    assert.match(md, /\*\*Partial estimate:\*\* 100\b/);
     assert.match(md, /1 incomplete or invalid step was excluded/);
+
+    app.steps[1].max = '10';
+    app.recompute();
+    assert.match(app.resultPhrase, /^Estimated median: 10\..*modeled 90% range.*assuming the included factors are independent/);
+    assert.match(app.buildMarkdown(), /Modeled 90% range.*assuming the included factors are independent/);
 });
 
 test('buildMarkdown: accurate fallback when no steps are valid or on overflow', () => {
